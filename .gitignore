@@ -10,6 +10,11 @@
 
 # production
 /build
+/dist
+/backend/target
+/backend/data
+/.mvn
+/.npm-cache
 
 # misc
 .DS_Store

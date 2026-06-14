@@ -1,5 +1,7 @@
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { Product } from '../types/Product';
+import { backendProducts, isBackendUnavailable } from '../services/backendApi';
+import { demoProducts } from '../data/demoProducts';
 
 export const PRODUCTS_STORAGE_KEY = 'products_state';
 const LEGACY_PRODUCTS_STORAGE_KEY = 'products';
@@ -29,21 +31,27 @@ const normalizeProduct = (product: Product): Product => ({
 });
 
 export const fetchProducts = createAsyncThunk<Product[]>('products/fetchProducts', async () => {
+  try {
+    return (await backendProducts.list()).map(normalizeProduct);
+  } catch (error) {
+    if (!isBackendUnavailable(error)) {
+      throw error;
+    }
+  }
+
   const persistedProducts = readProducts(PRODUCTS_STORAGE_KEY);
   if (persistedProducts) {
-    return persistedProducts.map(normalizeProduct);
+    const persistedIds = new Set(persistedProducts.map(product => product.id));
+    return [
+      ...persistedProducts,
+      ...demoProducts.filter(product => !persistedIds.has(product.id)),
+    ].map(normalizeProduct);
   }
 
-  const response = await fetch('https://fakestoreapi.com/products');
-  if (!response.ok) {
-    throw new Error('Nao foi possivel carregar produtos.');
-  }
-
-  const apiProducts: Product[] = await response.json();
   const legacyProducts = readProducts(LEGACY_PRODUCTS_STORAGE_KEY) || [];
-  const apiIds = new Set(apiProducts.map(product => product.id));
+  const apiIds = new Set(demoProducts.map(product => product.id));
   const mergedProducts = [
-    ...apiProducts,
+    ...demoProducts,
     ...legacyProducts.filter(product => !apiIds.has(product.id)),
   ];
 

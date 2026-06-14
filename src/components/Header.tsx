@@ -1,137 +1,152 @@
-import React, { useState, useEffect } from 'react';
-import { Layout, Button, Input, notification, Badge } from 'antd';
-import { SearchOutlined, UserOutlined, ShoppingCartOutlined, LogoutOutlined } from '@ant-design/icons';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Badge, Button, Input, Layout, Space, Typography, notification } from 'antd';
+import {
+  BarChartOutlined,
+  DashboardOutlined,
+  HomeOutlined,
+  LoginOutlined,
+  LogoutOutlined,
+  ProductOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  ShoppingCartOutlined,
+  TeamOutlined,
+  UserAddOutlined,
+  UserSwitchOutlined,
+} from '@ant-design/icons';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.svg';
-import { login, fetchUserByUsername } from '../services/api';
 import CartDrawer from './CartDrawer';
+import { logout } from '../store/authSlice';
 import { setProductSearchText } from '../store/productSlice';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
+import { useI18n } from '../i18n/I18nContext';
 
 const { Header: AntHeader } = Layout;
 const { Search } = Input;
+const { Text } = Typography;
 
 const Header: React.FC = () => {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const location = useLocation();
   const cartItemCount = useAppSelector(state => state.cart.items.reduce((total, item) => total + item.quantity, 0));
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
-  const [user, setUser] = useState<{name: string, surname: string, email: string} | null>(null);
-  const [loginLoading, setLoginLoading] = useState<boolean>(false);
+  const { isAuthenticated, user } = useAppSelector(state => state.auth);
   const [searchText, setSearchText] = useState<string>(() => localStorage.getItem('searchText') || '');
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
 
-  // Verificar se o usuário está logado
-  useEffect(() => {
-    const storedUser = localStorage.getItem('user');
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
-      setIsLoggedIn(true);
-    }
-  }, []);
+  const isAdmin = user?.role === 'ADMIN';
+  const showSearch = !['/login', '/registrar', '/esqueci-minha-senha'].includes(location.pathname);
 
-  // Login automático sem modal
-  const handleQuickLogin = async () => {
-    try {
-      setLoginLoading(true);
-      const username = 'mor_2314';
-      const password = '83r5^_';
-      const { token } = await login(username, password);
-      localStorage.setItem('authToken', token);
-
-      const apiUser = await fetchUserByUsername(username);
-      const resolvedUser = apiUser ? {
-        name: apiUser.name,
-        surname: apiUser.surname,
-        email: apiUser.email
-      } : {
-        name: username,
-        surname: '',
-        email: `${username}@example.com`
-      };
-
-      localStorage.setItem('user', JSON.stringify(resolvedUser));
-      setUser(resolvedUser);
-      setIsLoggedIn(true);
-      notification.success({
-        message: 'Login realizado com sucesso',
-        description: `Bem-vindo, ${resolvedUser.name}!`,
-      });
-    } catch (error: any) {
-      notification.error({
-        message: 'Falha no login',
-        description: error?.message || 'Não foi possível autenticar automaticamente.',
-      });
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('user');
-    localStorage.removeItem('authToken');
-    setUser(null);
-    setIsLoggedIn(false);
-    notification.info({
-      message: 'Logout realizado',
-      description: 'Você saiu da sua conta.',
-    });
-  };
-
-  // Função para buscar produtos
   const handleSearch = (value: string) => {
     setSearchText(value);
     localStorage.setItem('searchText', value);
     dispatch(setProductSearchText(value));
+    navigate('/products');
+  };
+
+  const handleLogout = () => {
+    dispatch(logout());
+    notification.info({
+      message: 'Logout realizado',
+      description: 'Voce saiu da sua conta com seguranca.',
+    });
+    navigate('/login', { replace: true });
   };
 
   return (
     <>
-      <AntHeader style={{ background: '#e6f7ff', padding: '0 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '60px', position: 'sticky', top: 0, zIndex: 1000 }}>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <Link to="/" className="logo" style={{ display: 'flex', alignItems: 'center' }}>
-            <img src={logo} alt="Online Shop" style={{ height: '40px' }} />
+      <AntHeader className="app-header">
+        <div className="header-left">
+          <Link to="/" className="logo" aria-label="Online Shop">
+            <img src={logo} alt="Online Shop" />
           </Link>
-          
-          <Link to="/">
-            <Button type="link" style={{ marginLeft: '10px', fontSize: '16px' }}>Home</Button>
-          </Link>
-          
-          <Link to="/products">
-            <Button type="link" style={{ fontSize: '16px' }}>Products</Button>
-          </Link>
-          
-          <Link to="/clients">
-            <Button type="link" style={{ fontSize: '16px' }}>Clients</Button>
-          </Link>
+
+          <nav className="header-nav">
+            <Link to="/">
+              <Button type="text" icon={<HomeOutlined />} accessKey="h" title="Alt+H">
+                {t('nav.home')}
+              </Button>
+            </Link>
+            <Link to="/products">
+              <Button type="text" icon={<ProductOutlined />} accessKey="p" title="Alt+P">
+                {t('nav.products')}
+              </Button>
+            </Link>
+
+            {isAdmin && (
+              <>
+                <Link to="/admin/dashboard">
+                  <Button type="text" icon={<DashboardOutlined />} accessKey="d" title="Alt+D">
+                    {t('nav.dashboard')}
+                  </Button>
+                </Link>
+                <Link to="/clients">
+                  <Button type="text" icon={<TeamOutlined />} accessKey="c" title="Alt+C">
+                    {t('nav.clients')}
+                  </Button>
+                </Link>
+                <Link to="/users">
+                  <Button type="text" icon={<UserSwitchOutlined />} accessKey="u" title="Alt+U">
+                    {t('nav.users')}
+                  </Button>
+                </Link>
+                <Link to="/reports">
+                  <Button type="text" icon={<BarChartOutlined />} accessKey="r" title="Alt+R">
+                    {t('nav.reports')}
+                  </Button>
+                </Link>
+                <Link to="/settings">
+                  <Button type="text" icon={<SettingOutlined />} accessKey="s" title="Alt+S">
+                    {t('nav.settings')}
+                  </Button>
+                </Link>
+              </>
+            )}
+          </nav>
         </div>
-        
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <Search 
-            placeholder="Buscar produtos pelo nome" 
-            style={{ width: 300, borderRadius: '4px' }}
+
+        {showSearch && (
+          <Search
+            className="header-search"
+            placeholder={t('nav.search')}
             enterButton={<SearchOutlined />}
             onSearch={handleSearch}
-            onChange={(e) => setSearchText(e.target.value)}
+            onChange={(event) => setSearchText(event.target.value)}
             value={searchText}
+            allowClear
           />
-        </div>
-        
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          {isLoggedIn ? (
-            <> 
-              <div style={{ marginRight: '10px', display: 'flex', flexDirection: 'column' }}>
-                <span>{user?.name} {user?.surname}</span>
-                <span style={{ fontSize: '12px', color: '#666' }}>{user?.email}</span>
+        )}
+
+        <Space className="header-actions" size="small">
+          {isAuthenticated && user ? (
+            <>
+              <div className="user-chip">
+                <Text strong>{user.name}</Text>
+                <Text type="secondary">{user.role === 'ADMIN' ? t('role.admin') : t('role.client')}</Text>
               </div>
-              <Button type="link" icon={<LogoutOutlined />} onClick={handleLogout}>Logout</Button>
+              <Button type="text" icon={<LogoutOutlined />} onClick={handleLogout} accessKey="q" title="Alt+Q">
+                {t('nav.logout')}
+              </Button>
             </>
           ) : (
-            <Button type="link" icon={<UserOutlined />} onClick={handleQuickLogin} loading={loginLoading}>Login</Button>
+            <>
+              <Link to="/login">
+                <Button type="primary" icon={<LoginOutlined />}>{t('nav.login')}</Button>
+              </Link>
+              <Link to="/registrar">
+                <Button icon={<UserAddOutlined />}>{t('nav.register')}</Button>
+              </Link>
+            </>
           )}
+
           <Badge count={cartItemCount} size="small">
-            <Button type="link" icon={<ShoppingCartOutlined />} onClick={() => setIsCartOpen(true)}>Cart</Button>
+            <Button type="text" icon={<ShoppingCartOutlined />} onClick={() => setIsCartOpen(true)} accessKey="k" title="Alt+K">
+              {t('nav.cart')}
+            </Button>
           </Badge>
-        </div>
+        </Space>
       </AntHeader>
 
       <CartDrawer open={isCartOpen} onClose={() => setIsCartOpen(false)} />

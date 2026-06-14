@@ -1,9 +1,11 @@
 import { configureStore } from '@reduxjs/toolkit';
+import authReducer from './authSlice';
 import cartReducer, { CART_STORAGE_KEY } from './cartSlice';
 import productsReducer, { PRODUCTS_STORAGE_KEY } from './productSlice';
 
 export const store = configureStore({
   reducer: {
+    auth: authReducer,
     cart: cartReducer,
     products: productsReducer,
   },

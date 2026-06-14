@@ -1,59 +1,101 @@
 import React, { useEffect, useState } from 'react';
-import { Layout, Typography, Button, Table, Tag, Tooltip, Modal, Form, Input, Space, message, Select } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
+import { Button, Form, Input, Layout, Modal, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { fetchUsers, ApiUser, createUser } from '../services/api';
+import { backendClients, isBackendUnavailable } from '../services/backendApi';
+import { getRegisteredUsers } from '../services/authService';
 import { Client, ClientStatus } from '../types/Client';
 import { capitalizeFirstLetter, formatDate, randomPastDate } from '../utils/format';
+import { useI18n } from '../i18n/I18nContext';
 
 const { Content } = Layout;
-const { Title } = Typography;
+const { Title, Text } = Typography;
 
 const statusColor = (status: ClientStatus) => (status === 'ACTIVATED' ? 'green' : 'red');
 
+const numericIdFromString = (value: string) => (
+  value.split('').reduce((total, char) => total + char.charCodeAt(0), 0) + 10000
+);
+
 const ClientsPage: React.FC = () => {
+  const { t } = useI18n();
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [form] = Form.useForm();
 
-  // Carregar usuários da API e adaptar para Client
   useEffect(() => {
     const load = async () => {
       try {
         setLoading(true);
-        const users: ApiUser[] = await fetchUsers();
-        const mapped: Client[] = users.map(u => {
-          const first = capitalizeFirstLetter(u.name?.firstname || '');
-          const last = capitalizeFirstLetter(u.name?.lastname || '');
-          const fullName = `${first} ${last}`.trim() || (u.username || 'Usuário');
-          const addr = u.address ? `${u.address.street || ''} ${u.address.number || ''} - ${u.address.city || ''}`.trim() : '';
-          const createdAt = randomPastDate(5);
-          const status: ClientStatus = Math.random() > 0.2 ? 'ACTIVATED' : 'DEACTIVATED';
-          return {
-            id: u.id,
-            name: fullName,
-            email: u.email || `${u.username}@example.com`,
-            createdAt,
-            address: addr,
-            phone: u.phone || '',
-            status,
-          };
-        });
-        setClients(mapped);
-      } catch (err) {
-        console.error(err);
-        message.error('Falha ao carregar usuários.');
+
+        try {
+          setClients(await backendClients.list());
+          return;
+        } catch (error) {
+          if (!isBackendUnavailable(error)) {
+            throw error;
+          }
+        }
+
+        const registeredUsers = await getRegisteredUsers();
+        const localClients: Client[] = registeredUsers
+          .filter(user => user.role === 'CLIENT')
+          .map(user => ({
+            id: numericIdFromString(user.id),
+            name: user.name,
+            email: user.email,
+            createdAt: new Date(user.createdAt),
+            address: '',
+            phone: user.phone,
+            status: user.active ? 'ACTIVATED' : 'DEACTIVATED',
+          }));
+
+        let apiUsers: ApiUser[] = [];
+        try {
+          apiUsers = await fetchUsers();
+        } catch {
+          apiUsers = [];
+        }
+
+        const localEmails = new Set(localClients.map(client => client.email.toLowerCase()));
+        const mapped: Client[] = apiUsers
+          .filter(user => !localEmails.has((user.email || '').toLowerCase()))
+          .map(user => {
+            const first = capitalizeFirstLetter(user.name?.firstname || '');
+            const last = capitalizeFirstLetter(user.name?.lastname || '');
+            const fullName = `${first} ${last}`.trim() || (user.username || 'Usuario');
+            const address = user.address
+              ? `${user.address.street || ''} ${user.address.number || ''} - ${user.address.city || ''}`.trim()
+              : '';
+
+            return {
+              id: user.id,
+              name: fullName,
+              email: user.email || `${user.username}@example.com`,
+              createdAt: randomPastDate(5),
+              address,
+              phone: user.phone || '',
+              status: Math.random() > 0.2 ? 'ACTIVATED' : 'DEACTIVATED',
+            };
+          });
+
+        setClients([...localClients, ...mapped]);
+      } catch (err: any) {
+        message.error(err?.message || t('clients.loadError'));
       } finally {
         setLoading(false);
       }
     };
+
     load();
   }, []);
 
   const showCreateModal = () => {
     setEditingClient(null);
     form.resetFields();
+    form.setFieldsValue({ status: 'ACTIVATED' });
     setIsModalVisible(true);
   };
 
@@ -87,98 +129,133 @@ const ClientsPage: React.FC = () => {
       };
 
       if (editingClient) {
-        // Atualização local
-        setClients(prev => prev.map(c => c.id === editingClient.id ? { ...c, ...base } : c));
-        message.success('Cliente atualizado com sucesso');
+        const nextClient: Client = { ...editingClient, ...base };
+        let savedClient = nextClient;
+        try {
+          savedClient = await backendClients.update(nextClient);
+        } catch (error) {
+          if (!isBackendUnavailable(error)) {
+            throw error;
+          }
+        }
+
+        setClients(prev => prev.map(client => client.id === editingClient.id ? savedClient : client));
+        message.success(t('clients.updated'));
       } else {
-        // Criação: opcionalmente enviar à API, mas manter no estado local para refletir na UI
-        const tempId = (clients.length ? Math.max(...clients.map(c => c.id)) + 1 : 1);
-        const created: Client = { id: tempId, createdAt: randomPastDate(5), ...base };
+        const tempId = clients.length ? Math.max(...clients.map(client => client.id)) + 1 : 1;
+        let created: Client = { id: tempId, createdAt: new Date(), ...base };
+
+        try {
+          created = await backendClients.create(base);
+        } catch (error) {
+          if (!isBackendUnavailable(error)) {
+            throw error;
+          }
+        }
+
         setClients(prev => [created, ...prev]);
-        message.success('Cliente criado com sucesso');
-        // Tentativa best-effort de criar na API (não bloqueia UI)
+        message.success(t('clients.created'));
+
         try {
           await createUser({
             email: created.email,
             username: created.email.split('@')[0],
-            name: { firstname: created.name.split(' ')[0] || created.name, lastname: created.name.split(' ').slice(1).join(' ') },
+            name: {
+              firstname: created.name.split(' ')[0] || created.name,
+              lastname: created.name.split(' ').slice(1).join(' '),
+            },
             address: { city: created.address },
             phone: created.phone,
           });
-        } catch (apiErr) {
-          // Silencioso: a Fake Store pode rejeitar payload mínimo; não impedir fluxo
-          console.warn('Falha ao criar na API (ignorado):', apiErr);
+        } catch {
+          // The external demo API is best-effort only; Hibernate remains the authoritative persistence layer.
         }
       }
 
-      setIsModalVisible(false);
-      setEditingClient(null);
-      form.resetFields();
-    } catch (e) {
-      // erros de validação
+      handleCancel();
+    } catch (err: any) {
+      if (!err?.errorFields) {
+        message.error(err?.message || t('clients.saveError'));
+      }
     }
   };
 
   const handleDelete = (client: Client) => {
     Modal.confirm({
-      title: 'Excluir cliente',
-      content: `Tem certeza que deseja excluir ${client.name}?`,
-      okText: 'Excluir',
-      cancelText: 'Cancelar',
+      title: t('clients.deleteTitle'),
+      content: `${t('clients.deleteQuestion')} ${client.name}?`,
+      okText: t('common.delete'),
+      cancelText: t('common.cancel'),
       okButtonProps: { danger: true },
-      onOk: () => {
-        setClients(prev => prev.filter(c => c.id !== client.id));
-        message.success('Cliente excluído');
+      onOk: async () => {
+        try {
+          try {
+            await backendClients.remove(client.id);
+          } catch (error) {
+            if (!isBackendUnavailable(error)) {
+              throw error;
+            }
+          }
+
+          setClients(prev => prev.filter(item => item.id !== client.id));
+          message.success(t('clients.deleted'));
+        } catch (err: any) {
+          message.error(err?.message || t('clients.deleteError'));
+        }
       },
     });
   };
 
   const columns = [
     {
-      title: 'Name',
+      title: t('common.name'),
       dataIndex: 'name',
       key: 'name',
       sorter: (a: Client, b: Client) => a.name.localeCompare(b.name),
       render: (text: string) => capitalizeFirstLetter(text),
     },
     {
-      title: 'Email',
+      title: 'E-mail',
       dataIndex: 'email',
       key: 'email',
     },
     {
-      title: 'Created At',
+      title: t('dashboard.registeredAt'),
       dataIndex: 'createdAt',
       key: 'createdAt',
       sorter: (a: Client, b: Client) => a.createdAt.getTime() - b.createdAt.getTime(),
       render: (date: Date) => formatDate(date),
     },
     {
-      title: 'Address',
+      title: t('common.address'),
       dataIndex: 'address',
       key: 'address',
     },
     {
-      title: 'Phone',
+      title: t('common.phone'),
       dataIndex: 'phone',
       key: 'phone',
     },
     {
-      title: 'Status',
+      title: t('common.status'),
       dataIndex: 'status',
       key: 'status',
       sorter: (a: Client, b: Client) => (a.status === b.status ? 0 : a.status === 'ACTIVATED' ? -1 : 1),
-      render: (status: ClientStatus) => <Tag color={statusColor(status)}>{status}</Tag>,
+      render: (status: ClientStatus) => (
+        <Tag color={statusColor(status)}>
+          {status === 'ACTIVATED' ? t('common.active') : t('common.inactive')}
+        </Tag>
+      ),
     },
     {
-      title: 'Action',
+      title: t('common.actions'),
       key: 'action',
-      render: (_: any, record: Client) => (
+      render: (_: unknown, record: Client) => (
         <Space>
-          <Tooltip title="Editar">
+          <Tooltip title={t('common.edit')}>
             <Button type="text" icon={<EditOutlined />} onClick={() => showEditModal(record)} />
           </Tooltip>
-          <Tooltip title="Excluir">
+          <Tooltip title={t('common.delete')}>
             <Button type="text" danger icon={<DeleteOutlined />} onClick={() => handleDelete(record)} />
           </Tooltip>
         </Space>
@@ -190,45 +267,49 @@ const ClientsPage: React.FC = () => {
     <Layout>
       <Content style={{ padding: '0 50px', marginTop: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <Title level={4} style={{ margin: 0 }}>List of Clients</Title>
-          <Button type="primary" icon={<PlusOutlined />} onClick={showCreateModal}>New Client</Button>
+          <div>
+            <Title level={4} style={{ margin: 0 }}>{t('clients.title')}</Title>
+            <Text type="secondary">{t('clients.subtitle')}</Text>
+          </div>
+          <Button type="primary" icon={<PlusOutlined />} onClick={showCreateModal}>{t('clients.new')}</Button>
         </div>
-        
+
         <Table
           rowKey="id"
           loading={loading}
           dataSource={clients}
           columns={columns as any}
           pagination={{ pageSize: 10 }}
+          scroll={{ x: 900 }}
         />
 
         <Modal
-          title={editingClient ? 'Edit Client' : 'New Client'}
+          title={editingClient ? t('clients.edit') : t('clients.new')}
           open={isModalVisible}
           onCancel={handleCancel}
           onOk={handleSubmit}
-          okText={editingClient ? 'Save' : 'Create'}
-          cancelText="Cancel"
+          okText={editingClient ? t('common.save') : t('common.create')}
+          cancelText={t('common.cancel')}
           maskClosable={false}
           keyboard={false}
         >
-          <Form form={form} layout="vertical">
-            <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Informe o nome' }]}> 
-              <Input placeholder="John Doe" />
+          <Form form={form} layout="vertical" requiredMark={false}>
+            <Form.Item name="name" label={t('common.name')} rules={[{ required: true, message: t('validation.requiredName') }]}>
+              <Input placeholder="Maria Silva" />
             </Form.Item>
-            <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Informe um e-mail válido' }]}> 
-              <Input placeholder="john@gmail.com" />
+            <Form.Item name="email" label={t('common.email')} rules={[{ required: true, type: 'email', message: t('validation.validEmail') }]}>
+              <Input placeholder="maria@email.com" />
             </Form.Item>
-            <Form.Item name="address" label="Address"> 
+            <Form.Item name="address" label={t('common.address')}>
               <Input placeholder="Rua 123 - Cidade" />
             </Form.Item>
-            <Form.Item name="phone" label="Phone"> 
+            <Form.Item name="phone" label={t('common.phone')}>
               <Input placeholder="(11) 99999-9999" />
             </Form.Item>
-            <Form.Item name="status" label="Status" rules={[{ required: true, message: 'Selecione o status' }]}> 
-              <Select placeholder="Selecione">
-                <Select.Option value="ACTIVATED">ACTIVATED</Select.Option>
-                <Select.Option value="DEACTIVATED">DEACTIVATED</Select.Option>
+            <Form.Item name="status" label={t('common.status')} rules={[{ required: true, message: t('validation.requiredStatus') }]}>
+              <Select placeholder={t('common.select')}>
+                <Select.Option value="ACTIVATED">{t('common.active')}</Select.Option>
+                <Select.Option value="DEACTIVATED">{t('common.inactive')}</Select.Option>
               </Select>
             </Form.Item>
           </Form>

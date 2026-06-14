@@ -1,46 +1,97 @@
-# Getting Started with Create React App
+# Online Shop
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Sistema de loja online com frontend React + Vite e backend Spring Boot. O projeto inclui autenticacao, RBAC, CRUDs administrativos, persistencia relacional com Hibernate, dashboard com graficos, internacionalizacao automatica e documentacao de API.
 
-## Available Scripts
+## Para que serve
 
-In the project directory, you can run:
+O Online Shop simula uma loja virtual com area publica para clientes e area administrativa para gerenciamento do sistema. A versao atual evoluiu uma loja online feita anteriormente em Topicos Especiais de Programacao para um sistema mais completo, com login, cadastro, perfis de acesso, backend proprio, banco de dados e relatorios administrativos.
 
-### `npm start`
+## Tecnologias
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+- Frontend: React, Vite, React Router, Redux Toolkit, Ant Design, Recharts, Vitest.
+- Backend: Java, Spring Boot, Spring Data JPA, Hibernate, H2 Database, Bean Validation, Swagger/OpenAPI.
+- Persistencia: banco relacional H2 em arquivo local usando Hibernate ORM.
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+## Como Rodar
 
-### `npm test`
+Frontend:
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+```bash
+npm install
+npm run dev
+```
 
-### `npm run build`
+Aplicacao: http://127.0.0.1:3000
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+Backend:
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+```bash
+cd backend
+.\mvnw.cmd spring-boot:run
+```
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+API: http://127.0.0.1:8080/api
 
-### `npm run eject`
+Swagger/OpenAPI: http://127.0.0.1:8080/swagger-ui.html
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+Console H2: http://127.0.0.1:8080/h2-console
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+JDBC URL: `jdbc:h2:file:./data/online-shop`
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+## Credenciais
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+- ADMIN: `admin@onlineshop.com` / `Admin@123`
+- CLIENTE: `cliente@onlineshop.com` / `Cliente@123`
 
-## Learn More
+## Funcionalidades Implementadas
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+- Tela exclusiva de login com e-mail, senha e link de recuperacao.
+- Tela de cadastro com nome completo, e-mail, telefone, senha e confirmacao de senha.
+- Validacao de cadastro e bloqueio de e-mail duplicado.
+- Autenticacao com token JWT e senhas criptografadas com BCrypt no backend.
+- Controle de acesso por perfil:
+  - ADMIN: dashboard, clientes, produtos, usuarios, relatorios e configuracoes.
+  - CLIENTE: loja, produtos e carrinho, sem acesso a paginas administrativas.
+- Protecao de rotas privadas no frontend.
+- Logout seguro.
+- CRUD administrativo de clientes.
+- CRUD administrativo de produtos.
+- Gerenciamento administrativo de usuarios.
+- Dashboard administrativo com cards, graficos e tabelas.
+- Relatorios administrativos com graficos usando Recharts.
+- Backend REST com Spring Boot, DTOs, services, repositories e controllers.
+- Persistencia relacional com Spring Data JPA, Hibernate e H2.
+- Internacionalizacao automatica em portugues, ingles e espanhol.
+- Documentacao de API com Swagger/OpenAPI e Javadoc.
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+## Funcionalidades Desejadas / ToDo
+
+- Implementar fluxo real de envio de e-mail para recuperacao de senha.
+- Adicionar upload de imagem para produtos, em vez de usar somente URL.
+- Criar tela de pedidos do cliente.
+- Implementar checkout completo com status de pagamento.
+- Adicionar refresh token e expiracao configuravel no backend.
+- Expandir testes automatizados de componentes e endpoints.
+- Preparar deploy em ambiente externo com banco persistente.
+
+## Documentacao
+
+Gerar Javadoc do backend:
+
+```bash
+cd backend
+.\mvnw.cmd javadoc:javadoc
+```
+
+Saida: `backend/target/site/apidocs/index.html`
+
+## Criterios Atendidos
+
+- MVP: entidades principais `UserAccount`, `Client`, `Product` e `Sale`, com servicos, repositorios e controladores.
+- Persistencia: Spring Data JPA + Hibernate + H2 relacional.
+- Relatorios/Graficos: dashboard administrativo com cards, graficos e tabelas.
+- Internacionalizacao: deteccao automatica de idioma do navegador para PT, EN e ES.
+- Docs de API: Javadoc nos principais tipos Java e Swagger/OpenAPI via springdoc.
+- Acessibilidade: menus principais possuem botoes semanticos, icones e atalhos `accessKey`.
+- Devlog: relatorio PDF em `docs/Relatorio_Devlog_Online_Shop.pdf`.
+- Colaboracao em repositorio: nao se aplica, pois o projeto foi desenvolvido individualmente por Vanderlei Junior.

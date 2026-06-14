@@ -12,8 +12,10 @@ import {
   Modal,
   Popconfirm,
   Rate,
+  Select,
   Space,
   Spin,
+  Tag,
   Typography,
   message,
   notification,
@@ -21,12 +23,15 @@ import {
 } from 'antd';
 import { DeleteOutlined, EditOutlined, PlusOutlined, ShoppingCartOutlined } from '@ant-design/icons';
 import { Product } from '../types/Product';
-import { addToCart } from '../store/cartSlice';
 import { addProduct, deleteProduct, fetchProducts, setProductSearchText, updateProduct } from '../store/productSlice';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
+import { backendProducts, isBackendUnavailable } from '../services/backendApi';
+import { useI18n } from '../i18n/I18nContext';
+import ProductQuickViewModal from './ProductQuickViewModal';
 
 const { Content } = Layout;
 const { Title, Text, Paragraph } = Typography;
+const ALL_CATEGORIES = '__all__';
 
 type ProductFormValues = {
   title: string;
@@ -50,14 +55,19 @@ const createProductFromValues = (values: ProductFormValues): Product => ({
 });
 
 const ProductsPage: React.FC = () => {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const { items: products, loading, error, searchText } = useAppSelector(state => state.products);
+  const currentUser = useAppSelector(state => state.auth.user);
   const [isCreateModalVisible, setIsCreateModalVisible] = useState<boolean>(false);
   const [isEditDrawerVisible, setIsEditDrawerVisible] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>(ALL_CATEGORIES);
   const [createForm] = Form.useForm<ProductFormValues>();
   const [editForm] = Form.useForm<ProductFormValues>();
   const { token } = theme.useToken();
+  const canManageProducts = currentUser?.role === 'ADMIN';
 
   useEffect(() => {
     dispatch(fetchProducts());
@@ -66,7 +76,7 @@ const ProductsPage: React.FC = () => {
   useEffect(() => {
     if (error) {
       notification.error({
-        message: 'Erro ao carregar produtos',
+        message: t('product.loadError'),
         description: error,
       });
     }
@@ -79,20 +89,45 @@ const ProductsPage: React.FC = () => {
     }
   }, [dispatch]);
 
+  const categories = useMemo(() => (
+    Array.from(new Set(products.map(product => product.category).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b))
+  ), [products]);
+
   const filteredProducts = useMemo(() => {
     const normalizedSearch = searchText.trim().toLowerCase();
-    if (!normalizedSearch) return products;
 
     return products.filter(product =>
-      product.title.toLowerCase().includes(normalizedSearch)
+      (selectedCategory === ALL_CATEGORIES || product.category === selectedCategory)
+      && (!normalizedSearch || product.title.toLowerCase().includes(normalizedSearch))
     );
-  }, [products, searchText]);
+  }, [products, searchText, selectedCategory]);
 
-  const handleAddProduct = (values: ProductFormValues) => {
-    dispatch(addProduct(createProductFromValues(values)));
-    message.success('Produto cadastrado com sucesso!');
-    setIsCreateModalVisible(false);
-    createForm.resetFields();
+  const handleAddProduct = async (values: ProductFormValues) => {
+    try {
+      let createdProduct: Product;
+      try {
+        createdProduct = await backendProducts.create({
+          title: values.title,
+          price: values.price,
+          description: values.description,
+          category: values.category,
+          image: values.image || `https://via.placeholder.com/150?text=${t('product.fallbackImage')}`,
+        });
+      } catch (error) {
+        if (!isBackendUnavailable(error)) {
+          throw error;
+        }
+        createdProduct = createProductFromValues(values);
+      }
+
+      dispatch(addProduct(createdProduct));
+      message.success(t('product.created'));
+      setIsCreateModalVisible(false);
+      createForm.resetFields();
+    } catch (error: any) {
+      message.error(error?.message || t('product.createError'));
+    }
   };
 
   const openEditDrawer = (product: Product) => {
@@ -113,43 +148,65 @@ const ProductsPage: React.FC = () => {
     editForm.resetFields();
   };
 
-  const handleUpdateProduct = (values: ProductFormValues) => {
+  const handleUpdateProduct = async (values: ProductFormValues) => {
     if (!editingProduct) return;
 
-    dispatch(updateProduct({
+    const nextProduct = {
       ...editingProduct,
       ...values,
-      image: values.image || 'https://via.placeholder.com/150?text=Sem+Imagem',
-    }));
+      image: values.image || `https://via.placeholder.com/150?text=${t('product.fallbackImage')}`,
+    };
 
-    message.success('Produto atualizado com sucesso!');
-    closeEditDrawer();
+    try {
+      let savedProduct: Product;
+      try {
+        savedProduct = await backendProducts.update(nextProduct);
+      } catch (error) {
+        if (!isBackendUnavailable(error)) {
+          throw error;
+        }
+        savedProduct = nextProduct;
+      }
+
+      dispatch(updateProduct(savedProduct));
+      message.success(t('product.updated'));
+      closeEditDrawer();
+    } catch (error: any) {
+      message.error(error?.message || t('product.updateError'));
+    }
   };
 
-  const handleDeleteProduct = (product: Product) => {
-    dispatch(deleteProduct(product.id));
-    message.success('Produto excluído com sucesso!');
-  };
+  const handleDeleteProduct = async (product: Product) => {
+    try {
+      try {
+        await backendProducts.remove(product.id);
+      } catch (error) {
+        if (!isBackendUnavailable(error)) {
+          throw error;
+        }
+      }
 
-  const handleBuyClick = (product: Product) => {
-    dispatch(addToCart(product));
-    message.success(`Produto "${product.title}" adicionado ao carrinho!`);
+      dispatch(deleteProduct(product.id));
+      message.success(t('product.deleted'));
+    } catch (error: any) {
+      message.error(error?.message || t('product.deleteError'));
+    }
   };
 
   const renderProductForm = () => (
     <>
       <Form.Item
         name="title"
-        label="Title"
-        rules={[{ required: true, message: 'Por favor, insira o título do produto' }]}
+        label={t('common.title')}
+        rules={[{ required: true, message: t('validation.requiredProductTitle') }]}
       >
         <Input />
       </Form.Item>
 
       <Form.Item
         name="price"
-        label="Price"
-        rules={[{ required: true, message: 'Por favor, insira o preço do produto' }]}
+        label={t('common.price')}
+        rules={[{ required: true, message: t('validation.requiredProductPrice') }]}
       >
         <InputNumber
           min={0}
@@ -165,22 +222,22 @@ const ProductsPage: React.FC = () => {
 
       <Form.Item
         name="description"
-        label="Description"
-        rules={[{ required: true, message: 'Por favor, insira a descrição do produto' }]}
+        label={t('common.description')}
+        rules={[{ required: true, message: t('validation.requiredProductDescription') }]}
       >
         <Input.TextArea rows={4} />
       </Form.Item>
 
       <Form.Item
         name="category"
-        label="Category"
-        rules={[{ required: true, message: 'Por favor, insira a categoria do produto' }]}
+        label={t('common.category')}
+        rules={[{ required: true, message: t('validation.requiredProductCategory') }]}
       >
         <Input />
       </Form.Item>
 
-      <Form.Item name="image" label="Image">
-        <Input placeholder="URL Image" />
+      <Form.Item name="image" label={t('common.image')}>
+        <Input placeholder="URL" />
       </Form.Item>
     </>
   );
@@ -190,24 +247,55 @@ const ProductsPage: React.FC = () => {
       <Content style={{ padding: '0 50px', marginTop: 20 }}>
         <Flex justify="space-between" align="center" style={{ marginBottom: 20 }}>
           <div>
-            <Title level={2} style={{ marginBottom: 0 }}>Products</Title>
-            <Text type="secondary">Lista de produtos com cadastro, edição, exclusão e busca.</Text>
+            <Title level={2} style={{ marginBottom: 0 }}>{t('product.pageTitle')}</Title>
+            <Text type="secondary">
+              {canManageProducts
+                ? t('product.adminSubtitle')
+                : t('product.clientSubtitle')}
+            </Text>
           </div>
 
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsCreateModalVisible(true)}>
-            Add New Product
-          </Button>
+          {canManageProducts && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsCreateModalVisible(true)}>
+              {t('product.new')}
+            </Button>
+          )}
+        </Flex>
+
+        <Flex align="center" gap="small" wrap="wrap" style={{ marginBottom: 18 }}>
+          <Text strong>{t('common.category')}</Text>
+          <Select
+            value={selectedCategory}
+            onChange={setSelectedCategory}
+            style={{ minWidth: 240 }}
+            options={[
+              { label: t('product.allCategories'), value: ALL_CATEGORIES },
+              ...categories.map(category => ({ label: category, value: category })),
+            ]}
+          />
+          <Text type="secondary">
+            {filteredProducts.length} {t('product.itemsFound')}
+          </Text>
         </Flex>
 
         <Spin spinning={loading}>
           <List
             grid={{ gutter: 16, xs: 1, sm: 2, md: 3, lg: 4, xl: 4, xxl: 5 }}
             dataSource={filteredProducts}
-            locale={{ emptyText: 'Não há dados' }}
+            locale={{ emptyText: t('common.noData') }}
             renderItem={(product) => (
               <List.Item>
                 <Flex
                   vertical
+                  role="button"
+                  tabIndex={0}
+                  title={t('product.openDetails')}
+                  onClick={() => setSelectedProduct(product)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      setSelectedProduct(product);
+                    }
+                  }}
                   style={{
                     background: token.colorBgContainer,
                     border: `1px solid ${token.colorBorderSecondary}`,
@@ -215,6 +303,7 @@ const ProductsPage: React.FC = () => {
                     padding: token.paddingLG,
                     boxShadow: token.boxShadowSecondary,
                     height: '100%',
+                    cursor: 'pointer',
                   }}
                 >
                   <Flex justify="center" align="center" style={{ height: '200px', marginBottom: token.marginLG }}>
@@ -222,15 +311,18 @@ const ProductsPage: React.FC = () => {
                       alt={product.title}
                       src={product.image}
                       style={{ maxHeight: '180px', maxWidth: '100%', objectFit: 'contain' }}
-                      fallback="https://via.placeholder.com/150?text=Imagem+não+disponível"
+                      fallback={`https://via.placeholder.com/150?text=${t('product.imageUnavailable')}`}
                       preview
                     />
                   </Flex>
 
                   <Flex vertical flex={1}>
-                    <Flex align="center" gap="small">
-                      <Rate disabled defaultValue={product.rating.rate} style={{ fontSize: 12 }} />
-                      <Text type="secondary">({product.rating.count})</Text>
+                    <Flex align="center" justify="space-between" gap="small" wrap="wrap">
+                      <Tag color="blue">{product.category}</Tag>
+                      <Space size="small">
+                        <Rate disabled defaultValue={product.rating.rate} style={{ fontSize: 12 }} />
+                        <Text type="secondary">({product.rating.count})</Text>
+                      </Space>
                     </Flex>
 
                     <Title level={5} ellipsis={{ rows: 2 }} style={{ marginTop: 8, marginBottom: 8, height: 44 }}>
@@ -249,27 +341,47 @@ const ProductsPage: React.FC = () => {
                       <Button
                         type="primary"
                         icon={<ShoppingCartOutlined />}
-                        onClick={() => handleBuyClick(product)}
+                        onClick={event => {
+                          event.stopPropagation();
+                          setSelectedProduct(product);
+                        }}
                       >
-                        Buy
+                        {t('product.buy')}
                       </Button>
 
-                      <Button icon={<EditOutlined />} onClick={() => openEditDrawer(product)}>
-                        Edit
-                      </Button>
-
-                      <Popconfirm
-                        title="Excluir produto?"
-                        description="Tem certeza que deseja remover este produto?"
-                        okText="Excluir"
-                        cancelText="Cancelar"
-                        okButtonProps={{ danger: true }}
-                        onConfirm={() => handleDeleteProduct(product)}
-                      >
-                        <Button danger icon={<DeleteOutlined />}>
-                          Delete
+                      {canManageProducts && (
+                        <Button
+                          icon={<EditOutlined />}
+                          onClick={event => {
+                            event.stopPropagation();
+                            openEditDrawer(product);
+                          }}
+                        >
+                          {t('common.edit')}
                         </Button>
-                      </Popconfirm>
+                      )}
+
+                      {canManageProducts && (
+                        <Popconfirm
+                          title={t('product.deleteTitle')}
+                          description={t('product.deleteDescription')}
+                          okText={t('common.delete')}
+                          cancelText={t('common.cancel')}
+                          okButtonProps={{ danger: true }}
+                          onConfirm={event => {
+                            event?.stopPropagation();
+                            handleDeleteProduct(product);
+                          }}
+                        >
+                          <Button
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={event => event.stopPropagation()}
+                          >
+                            {t('common.delete')}
+                          </Button>
+                        </Popconfirm>
+                      )}
                     </Space>
                   </Flex>
                 </Flex>
@@ -279,7 +391,7 @@ const ProductsPage: React.FC = () => {
         </Spin>
 
         <Modal
-          title="New Product"
+          title={t('product.new')}
           open={isCreateModalVisible}
           onCancel={() => {
             setIsCreateModalVisible(false);
@@ -294,14 +406,14 @@ const ProductsPage: React.FC = () => {
 
             <Form.Item>
               <Button type="primary" htmlType="submit" style={{ width: '100%' }}>
-                Save
+                {t('common.save')}
               </Button>
             </Form.Item>
           </Form>
         </Modal>
 
         <Drawer
-          title="Edit Product"
+          title={t('product.edit')}
           open={isEditDrawerVisible}
           onClose={closeEditDrawer}
           width={480}
@@ -312,11 +424,17 @@ const ProductsPage: React.FC = () => {
 
             <Form.Item>
               <Button type="primary" htmlType="submit" style={{ width: '100%' }}>
-                Save
+                {t('common.save')}
               </Button>
             </Form.Item>
           </Form>
         </Drawer>
+
+        <ProductQuickViewModal
+          open={!!selectedProduct}
+          product={selectedProduct}
+          onClose={() => setSelectedProduct(null)}
+        />
       </Content>
     </Layout>
   );

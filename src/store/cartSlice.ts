@@ -8,6 +8,11 @@ export interface CartItem {
   quantity: number;
 }
 
+interface AddToCartPayload {
+  product: Product;
+  quantity: number;
+}
+
 interface CartState {
   items: CartItem[];
 }
@@ -43,6 +48,19 @@ const cartSlice = createSlice({
         quantity: 1,
       });
     },
+    addQuantityToCart(state, action: PayloadAction<AddToCartPayload>) {
+      const quantity = Math.max(1, action.payload.quantity);
+      const existingItem = state.items.find(item => item.product.id === action.payload.product.id);
+      if (existingItem) {
+        existingItem.quantity += quantity;
+        return;
+      }
+
+      state.items.push({
+        product: action.payload.product,
+        quantity,
+      });
+    },
     removeFromCart(state, action: PayloadAction<number>) {
       state.items = state.items.filter(item => item.product.id !== action.payload);
     },
@@ -52,5 +70,5 @@ const cartSlice = createSlice({
   },
 });
 
-export const { addToCart, clearCart, removeFromCart } = cartSlice.actions;
+export const { addQuantityToCart, addToCart, clearCart, removeFromCart } = cartSlice.actions;
 export default cartSlice.reducer;

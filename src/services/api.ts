@@ -78,3 +78,4 @@ export async function createUser(user: Partial<ApiUser> & { password?: string })
   const created: ApiUser = await res.json();
   return created;
 }
+

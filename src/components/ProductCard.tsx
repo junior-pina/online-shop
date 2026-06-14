@@ -1,6 +1,7 @@
 import React from 'react';
 import { Card, Typography, Rate, Button } from 'antd';
 import { Product } from '../types/Product';
+import { useI18n } from '../i18n/I18nContext';
 
 const { Text, Title } = Typography;
 
@@ -9,6 +10,8 @@ interface ProductCardProps {
 }
 
 const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
+  const { t } = useI18n();
+
   return (
     <Card
       hoverable
@@ -45,8 +48,8 @@ const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
       </div>
       
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-        <Title level={5} style={{ margin: 0 }}>Preço: R$ {product.price.toFixed(2)}</Title>
-        <Button type="primary">Comprar</Button>
+        <Title level={5} style={{ margin: 0 }}>{t('common.price')}: R$ {product.price.toFixed(2)}</Title>
+        <Button type="primary">{t('product.buy')}</Button>
       </div>
     </Card>
   );
